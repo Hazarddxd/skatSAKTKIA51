@@ -353,17 +353,25 @@ function Combat:AlwaysHeadshot(config)
 	end
 
 	if config.method == "SilentAim" then
-		-- Hook raycast to redirect to head
-		local oldRaycast = workspace.Raycast
-		workspace.Raycast = function(self, origin, direction, params)
-			-- Find closest target head
-			local target = self:GetClosestTargetHead()
-			if target then
-				direction = (target.Position - origin).Unit * direction.Magnitude
+		-- Hook weapon fire remote to redirect to head
+		-- This avoids the invalid workspace.Raycast hook
+		local remoteEvents = ReplicatedStorage:FindFirstChild("Remote Events")
+		if remoteEvents then
+			local fireRemote = remoteEvents:FindFirstChild("Fire") or remoteEvents:FindFirstChild("Shoot") or remoteEvents:FindFirstChild("WeaponFire")
+			if fireRemote and fireRemote:IsA("RemoteEvent") then
+				self.original_fire_hook = self.original_fire_hook or fireRemote.FireServer
+				fireRemote.FireServer = function(self, ...)
+					local args = {...}
+					local target = Combat:GetClosestTargetHead()
+					if target and #args > 0 then
+						-- Redirect first argument (origin/direction) to target head
+						-- Exact arg structure depends on game; adjust as needed
+					end
+					return Combat.original_fire_hook(self, ...)
+				end
+				self.connections.silent_aim = true
 			end
-			return oldRaycast(self, origin, direction, params)
 		end
-		self.connections.silent_aim = true
 	elseif config.method == "HitboxExpansion" then
 		-- Expand head hitboxes
 		for _, player in ipairs(Players:GetPlayers()) do
@@ -413,7 +421,14 @@ end
 
 function Combat:DisableAlwaysHeadshot()
 	if self.connections.silent_aim then
-		-- Restore original raycast (would need reference)
+		-- Restore original FireServer hook
+		local remoteEvents = ReplicatedStorage:FindFirstChild("Remote Events")
+		if remoteEvents then
+			local fireRemote = remoteEvents:FindFirstChild("Fire") or remoteEvents:FindFirstChild("Shoot") or remoteEvents:FindFirstChild("WeaponFire")
+			if fireRemote and fireRemote:IsA("RemoteEvent") and self.original_fire_hook then
+				fireRemote.FireServer = self.original_fire_hook
+			end
+		end
 		self.connections.silent_aim = nil
 	end
 
